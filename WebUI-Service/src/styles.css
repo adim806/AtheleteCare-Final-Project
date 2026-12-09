@@ -900,11 +900,27 @@ textarea {
   flex-direction: column;
 }
 
+.tab-view > .panel,
 .main-content > .panel:not(.chat-panel) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   margin-top: 0.75rem;
+}
+
+.main-content:has(.submit-panel) {
+  overflow-y: auto;
+}
+
+.tab-view:has(.submit-panel) {
+  flex: none;
+  overflow: visible;
+}
+
+.tab-view > .submit-panel {
+  flex: none;
+  min-height: auto;
+  overflow: visible;
 }
 
 .loading-panel {
@@ -1450,13 +1466,23 @@ textarea {
 }
 
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   border: 1px solid rgba(15, 26, 20, 0.1);
   border-radius: 10px;
   padding: 0.7rem 0.9rem;
   background: rgba(255, 255, 255, 0.65);
   color: var(--ink);
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.field select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 55%, calc(100% - 12px) 55%;
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
 }
 
 .field textarea {
@@ -1587,15 +1613,199 @@ textarea {
   border: 1px solid var(--border-glass);
 }
 
-.report-brief {
-  line-height: 1.55;
-  font-size: 0.93rem;
-  background: rgba(255, 255, 255, 0.55);
-  border-radius: 10px;
-  padding: 1.1rem 1.2rem;
-  max-height: 560px;
+.report-disclosure {
+  margin-top: 1rem;
+}
+
+.report-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.75rem 0.55rem 0.95rem;
+  border: 1px solid rgba(22, 163, 74, 0.22);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.report-status-row .status {
+  margin: 0;
+}
+
+.report-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 26, 20, 0.12);
+  border-radius: 999px;
+  padding: 0.4rem 0.8rem;
+  background: #fff;
+  color: var(--pitch-deep);
+  font-size: 0.82rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.report-toggle:hover {
+  border-color: rgba(22, 163, 74, 0.45);
+  background: var(--accent-soft);
+}
+
+.report-toggle .chevron {
+  transition: transform 0.18s ease;
+}
+
+.report-toggle .chevron.open {
+  transform: rotate(180deg);
+}
+
+.report-history {
+  margin-top: 0.85rem;
+}
+
+.report-history h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.report-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.report-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgba(15, 26, 20, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.report-history li div {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.report-history strong {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.report-history span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.report-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+}
+
+.report-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(4, 21, 17, 0.46);
+  cursor: pointer;
+}
+
+.report-window {
+  position: relative;
+  z-index: 1;
+  width: min(820px, 100%);
+  max-height: min(86vh, 900px);
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.report-window .medical-report-body {
   overflow: auto;
-  border: 1px solid var(--border-glass);
+}
+
+.report-window .report-brief {
+  max-height: none;
+}
+
+.report-window-tools {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.report-window-tools button,
+.report-dock button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(15, 26, 20, 0.1);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.report-window-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.75rem 1.35rem 0;
+}
+
+.report-dock {
+  position: fixed;
+  z-index: 80;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: min(420px, calc(100vw - 2rem));
+  padding: 0.55rem 0.65rem 0.55rem 0.9rem;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid rgba(15, 26, 20, 0.1);
+  box-shadow: 0 12px 32px rgba(15, 26, 20, 0.16);
+}
+
+.report-dock span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
+.report-dock button:first-of-type {
+  width: auto;
+  padding: 0 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.report-brief {
+  line-height: 1.6;
+  font-size: 0.94rem;
+  max-height: min(62vh, 640px);
+  overflow: auto;
+  padding-right: 0.35rem;
 }
 
 .report-brief h2,
@@ -1782,7 +1992,9 @@ textarea {
 }
 
 .report-emails {
-  margin: 0 0 0.9rem;
+  margin: 1.25rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(15, 26, 20, 0.06);
   font-size: 0.86rem;
   color: var(--muted);
 }
@@ -1797,12 +2009,26 @@ textarea {
 }
 
 .report-emails ul {
+  list-style: none;
   margin: 0;
-  padding-left: 1.1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
 }
 
 .report-emails li {
-  margin: 0.15rem 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid rgba(15, 26, 20, 0.05);
+}
+
+.report-emails li span:first-child {
+  text-transform: capitalize;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .actions {
@@ -1915,12 +2141,132 @@ textarea {
   color: var(--muted);
 }
 
+.submit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+  gap: 1.25rem 1.5rem;
+  align-items: start;
+}
+
+.submit-column {
+  min-width: 0;
+}
+
+.submit-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.25rem;
+}
+
+.submit-layout .field textarea {
+  min-height: 220px;
+}
+
 .imaging-dropzone {
-  border: 2px dashed rgba(22, 163, 74, 0.22);
-  border-radius: 14px;
-  padding: 1rem 1.1rem;
-  background: rgba(255, 255, 255, 0.5);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  border: 1.5px dashed rgba(22, 163, 74, 0.35);
+  border-radius: 16px;
+  padding: 1.25rem;
+  background: rgba(255, 255, 255, 0.62);
+  color: var(--muted);
   transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.imaging-dropzone p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.imaging-dropzone.is-dragover {
+  border-color: rgba(22, 163, 74, 0.7);
+  background: rgba(220, 252, 231, 0.55);
+}
+
+.url-add {
+  margin-top: 0.9rem;
+}
+
+.url-add-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.url-add-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.image-chip-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.image-chip-list li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 28px;
+  gap: 0.55rem;
+  align-items: center;
+  padding: 0.35rem 0.4rem;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid rgba(15, 26, 20, 0.08);
+}
+
+.image-chip-list img,
+.image-chip-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #e8efe9;
+}
+
+.image-chip-mark {
+  display: grid;
+  place-items: center;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.image-chip-list li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.82rem;
+}
+
+.image-chip-list button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.image-chip-list button:hover {
+  background: #fee2e2;
+  color: var(--danger);
+}
+
+@media (max-width: 860px) {
+  .submit-layout {
+    grid-template-columns: 1fr;
+  }
 }
 
 .imaging-dropzone:focus-within {
@@ -1946,12 +2292,12 @@ textarea {
 }
 
 .medical-report {
-  margin-top: 1.5rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  margin-top: 0.75rem;
+  border: 1px solid rgba(15, 26, 20, 0.08);
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: var(--shadow-lg);
-  background: var(--surface);
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(15, 26, 20, 0.06);
 }
 
 .medical-report-header {
@@ -1959,10 +2305,10 @@ textarea {
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 1.15rem 1.35rem;
-  background: linear-gradient(135deg, #041511 0%, #0a2618 100%);
-  color: #f4faf6;
+  gap: 0.85rem;
+  padding: 1.15rem 1.35rem 1rem;
+  border-bottom: 1px solid rgba(15, 26, 20, 0.06);
+  background: #f7faf8;
 }
 
 .medical-report-title {
@@ -1975,7 +2321,7 @@ textarea {
 .medical-report-subtitle {
   margin: 0;
   font-size: 0.78rem;
-  color: rgba(248, 250, 252, 0.65);
+  color: var(--muted);
 }
 
 .medical-report-body {
