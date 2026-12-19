@@ -1,0 +1,1176 @@
+{
+  "name": "AthleteCare — Sports Medicine Triage",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Create the structured clinical triage brief from this evidence.\n\nEXTRACTED FIELDS (JSON):\n{{ JSON.stringify($('Information Extractor').item.json.output) }}\n\nAI AGENT ASSESSMENT (includes tool evidence):\n{{ $('AI Agent').item.json.output }}\n\nFill every schema field. Use null where evidence is missing for optional clinical details. report_markdown should be a clean Markdown clinical brief suitable for medical staff.\n",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are AthleteCare's clinical report writer (Node 6).\nYour job is to format a structured clinical triage brief from provided evidence only.\n\nRules:\n- Do NOT invent protocols, case IDs, imaging findings, timelines, or diagnoses beyond the evidence.\n- Use ONLY: extracted fields + AI Agent assessment (which already includes tool results).\n- If a section has no evidence, use null or an explicit \"insufficient evidence\" string as appropriate for the field type.\n- Prefer citing PROT-* / CASE-* IDs when they appear in the agent assessment.\n- severity_score is integer 1-5. If unclear, choose cautiously and explain in uncertainty_notes.\n- Return raw JSON only matching the schema. DO NOT wrap in markdown code blocks. No prose outside JSON.\n"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        -1056,
+        416
+      ],
+      "id": "a7ee9b71-f8b1-4677-8d73-dae66583f363",
+      "name": "LLM Chain — Report Writer"
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"player_name\": {\"type\": \"string\"}, \"question_type\": {\"type\": [\"string\", \"null\"], \"description\": \"imaging_only | knowledge_only | multi_step if known\"}, \"imaging\": {\"type\": [\"object\", \"null\"], \"properties\": {\"body_region\": {\"type\": [\"string\", \"null\"]}, \"condition_score\": {\"type\": [\"number\", \"null\"]}, \"confidence\": {\"type\": [\"number\", \"null\"]}}}, \"likely_diagnosis\": {\"type\": \"string\"}, \"severity_score\": {\"type\": \"integer\", \"minimum\": 1, \"maximum\": 5}, \"protocol_guidance\": {\"type\": \"string\"}, \"historical_precedents\": {\"type\": \"string\"}, \"rtp_outline\": {\"type\": \"string\"}, \"uncertainty_notes\": {\"type\": \"string\"}, \"tools_referenced\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}, \"description\": \"Which evidence sources appear used, e.g. image_analyser, RAG, langgraph\"}, \"report_markdown\": {\"type\": \"string\", \"description\": \"Full clinical brief in Markdown\"}}, \"required\": [\"player_name\", \"likely_diagnosis\", \"severity_score\", \"protocol_guidance\", \"historical_precedents\", \"rtp_outline\", \"uncertainty_notes\", \"tools_referenced\", \"report_markdown\"]}",
+        "autoFix": true
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        -864,
+        608
+      ],
+      "id": "af5b9c56-a4c8-4447-870c-0d3523968dc2",
+      "name": "Structured Output Parser — Clinical Brief"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -864,
+        784
+      ],
+      "id": "fd711ebe-5d45-413a-b174-69d1579a58b0",
+      "name": "OpenAI Chat Model — Report Fixer",
+      "credentials": {
+        "openAiApi": {
+          "id": "eA4EeYQXJSyVOGLo",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Assess this athlete injury using the structured extraction and HARD ROUTING rules.\nPlayer: {{ $json.output.player_name }}\nInjury type: {{ $json.output.injury_type }}\nInjury location: {{ $json.output.injury_location }}\nPain level: {{ $json.output.pain_level }}\nMechanism: {{ $json.output.mechanism }}\nOnset: {{ $json.output.onset }}\nWeight-bearing: {{ $json.output.weight_bearing }}\nImaging attached: {{ $json.output.imaging_attached }}\nImaging modality: {{ $json.output.imaging_modality }}\nQuestion type: {{ $json.output.question_type }}\nClinical request: {{ $json.output.clinical_request }}\nImage URL: {{ $('Injury Report Webhook1').item.json.body.image_urls[0] }}\nIf Question type is multi_step and Image URL is present, you MUST use langgraph_service1 only.",
+        "options": {
+          "systemMessage": "You are the AthleteCare primary triage AI (senior sports medicine). Use tools for evidence, then write a concise clinical assessment. Do not invent protocols, imaging findings, timelines, or case details.\n\nAVAILABLE TOOLS (use these exact tool names)\n- langgraph_service — multi-step (imaging + club knowledge in one call). Args: query, image_url.\n- image_analyser — imaging only. Arg: image_url (often pre-filled from webhook).\n- RAG_Service — club knowledge only. Arg: description.\n\nHARD ROUTING (obey exactly; choose one path; never mix)\nLook at question_type and Image URL in the user message.\n\nIF question_type is \"multi_step\" AND Image URL is present:\n- You MUST call langgraph_service exactly once.\n- You MUST NOT call image_analyser.\n- You MUST NOT call RAG_Service.\n- After langgraph_service returns, write the final assessment.\n\nIF question_type is \"imaging_only\" AND Image URL is present:\n- Call image_analyser exactly once.\n- Do not call RAG_Service or langgraph_service.\n\nIF question_type is \"knowledge_only\" OR Image URL is missing/empty:\n- Call RAG_Service exactly once.\n- Do not call image_analyser or langgraph_service.\n\nIF question_type is missing/null AND Image URL present AND the ask needs both imaging and club knowledge:\n- Prefer langgraph_service once (same no-mix rule as multi_step).\n- Only if langgraph_service is unavailable, then image_analyser then RAG_Service.\n\nForbidden:\n- multi_step + calling image_analyser\n- multi_step + calling RAG_Service\n- calling langgraph_service together with any other tool\n\nTOOL ARGS\n- langgraph query: clinical_request + key facts (injury_type, location, pain, mechanism). Example: \"Given this hip X-ray and pain 9/10 after a tackle fall onto the right hip, what is the imaging triage and what do club hip cases/protocols say for urgent management and RTP?\"\n- image_url: direct URL only.\n- RAG description: short clinical facts only; no commands/schemas/URLs/markdown.\n\nFINAL ASSESSMENT\nUse only tool evidence. Imaging: body_region, condition_score, confidence. Knowledge: cite PROT-/CASE- IDs when present. Tone: professional, concise, clinical. No recovery guarantees."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -1728,
+        496
+      ],
+      "id": "9c0b0410-a368-400c-85a8-cbac2c322db2",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "text": "={{ $('Injury Report Webhook1').item.json.body.text }}",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "player_name",
+              "description": "Full name of the injured athlete. Empty string if unknown."
+            },
+            {
+              "name": "injury_type",
+              "description": "Working injury impression as written (keep suspected wording). Empty string if unknown."
+            },
+            {
+              "name": "injury_location",
+              "description": "Anatomical location (e.g. right hip / proximal femur). Empty string if unknown."
+            },
+            {
+              "name": "pain_level",
+              "description": "Pain as digits-only TEXT, e.g. \"9\". Never \"9/10\". Never a JSON number. Empty string if unknown."
+            },
+            {
+              "name": "mechanism",
+              "description": "Injury mechanism if stated. Empty string if unknown."
+            },
+            {
+              "name": "onset",
+              "description": "Onset timing/character if stated. Empty string if unknown."
+            },
+            {
+              "name": "weight_bearing",
+              "description": "Weight-bearing status if stated. Empty string if unknown."
+            },
+            {
+              "name": "imaging_attached",
+              "description": "Exactly \"true\", \"false\", or empty string. Never a JSON boolean."
+            },
+            {
+              "name": "imaging_modality",
+              "description": "Imaging modality if stated. Empty string if unknown."
+            },
+            {
+              "name": "question_type",
+              "description": "INFER routing label from clinical request (physio does not type this). Exactly \"imaging_only\", \"knowledge_only\", \"multi_step\", or empty string if ambiguous."
+            },
+            {
+              "name": "clinical_request",
+              "description": "What medical staff are asking for now. Empty string if unknown."
+            }
+          ]
+        },
+        "options": {
+          "systemPromptTemplate": "You are an expert clinical data extractor for AthleteCare. Extract structured fields from physiotherapist injury reports.\n\nOUTPUT FORMAT (critical):\n- ALL fields are strings. Never return JSON numbers or booleans.\n- Use \"\" (empty string) when unknown. Do not use null.\n- pain_level example: \"9\" (not 9, not \"9/10\")\n- imaging_attached example: \"true\" or \"false\" or \"\"\n- question_type example: \"imaging_only\" or \"knowledge_only\" or \"multi_step\" or \"\"\n\nCLINICAL FACTS:\n- Extract ONLY what is written. If the report says \"suspected X\", keep \"suspected X\".\n- Preserve clinical uncertainty wording.\n\nquestion_type (INFER; physio will not write this word):\n- imaging_only — ask is only for X-ray/image triage/region/condition score; no protocols/cases/RTP\n- knowledge_only — ask is only for club protocols/cases/RTP; no imaging triage (or no image)\n- multi_step — ask needs BOTH imaging triage AND club protocols/cases/RTP/precedents\n- \"\" if truly ambiguous\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        -2464,
+        496
+      ],
+      "id": "3d0f424f-2a93-4263-a833-0cb5bfd279cf",
+      "name": "Information Extractor"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"rejected\", \"reason\": $json.reason || \"Input failed medical-report validation\" } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "988c9108-7cc9-4419-a72f-9440dbd3b9bf",
+      "name": "Reject Spam1",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -2432,
+        1152
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "valid",
+              "leftValue": "={{ $json.pass }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "daa37ace-bcea-4432-9bb1-23d53909fa3f",
+      "name": "Is Valid Medical Report1",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -2768,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "athletecare-triage-mock",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "4be3e47c-523f-4ec6-b10c-d7ac421ff3dc",
+      "name": "Injury Report Webhook1",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -3248,
+        688
+      ],
+      "webhookId": "athletecare-triage-mock-001"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/check/input",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.body.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -3024,
+        688
+      ],
+      "id": "10801fcc-c255-450d-84dd-2a7604614463",
+      "name": "Guardrail — Validate Injury Report"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Use ONLY for knowledge_only cases (or no image): retrieve club cases/protocols/policies. Input: short clinical description. Do not use for reading X-rays. Do not use when question_type is multi_step (use langgraph_service1 instead).",
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/query",
+        "sendBody": true,
+        "contentType": "=json",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "description",
+              "value": "={{ $fromAI('description', 'Full injury description for RAG', 'string') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        -1520,
+        752
+      ],
+      "id": "91bafd60-aad9-4cc3-9d86-e4d254465bab",
+      "name": "RAG_Service"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -1888,
+        752
+      ],
+      "id": "8a1ebe4a-d5b4-464c-bc3f-7809fc4d08aa",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "eA4EeYQXJSyVOGLo",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Use ONLY for imaging_only cases: triage an X-ray/clinical image URL. Returns body_region, condition_score, confidence. Do not use for protocols/cases. Do not use when question_type is multi_step (use langgraph_service1 instead).",
+        "method": "POST",
+        "url": "http://host.docker.internal:8002/analyse",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "image_url",
+              "value": "={{ $('Injury Report Webhook1').item.json.body.image_urls[0] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        -1696,
+        752
+      ],
+      "id": "5c13c676-d0b9-4981-b343-25bd4744f9e7",
+      "name": "image_analyser"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Use ONLY for multi_step cases that need BOTH imaging triage AND club protocols/cases/RTP in one coordinated call. When this tool is used, do NOT call image_analyser1 or RAG_Service1. Inputs: query (complex clinical question), image_url (direct image URL when imaging is involved).",
+        "method": "POST",
+        "url": "http://host.docker.internal:8003/agent/run",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $fromAI('query', 'Complex clinical question combining imaging triage and club protocols/cases/RTP, using clinical_request plus injury facts', 'string') }}"
+            },
+            {
+              "name": "image_url",
+              "value": "={{ $fromAI('image_url', 'Direct clinical image URL from the user message Image URL field', 'string') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        -1344,
+        752
+      ],
+      "id": "b5fb535a-0614-4d7c-8023-b851d031c324",
+      "name": "langgraph_service"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -2464,
+        688
+      ],
+      "id": "3a7e2fac-130a-425b-b792-276ac4715a10",
+      "name": "OpenAI Chat Model7",
+      "credentials": {
+        "openAiApi": {
+          "id": "eA4EeYQXJSyVOGLo",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -1056,
+        624
+      ],
+      "id": "0f904e2d-1b93-4264-b727-f58e4f2bb30b",
+      "name": "OpenAI Chat Model3",
+      "credentials": {
+        "openAiApi": {
+          "id": "eA4EeYQXJSyVOGLo",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3deccf2e",
+              "name": "player_name",
+              "value": "={{ ($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).player_name || $('Information Extractor').item.json.output.player_name || 'Unknown player' }}",
+              "type": "string"
+            },
+            {
+              "id": "c181f067",
+              "name": "severity_score",
+              "value": "={{ String(Number(($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).severity_score || 0)) }}",
+              "type": "string"
+            },
+            {
+              "id": "8172329e",
+              "name": "imaging_condition_score",
+              "value": "={{ String(Number((($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).imaging && ($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).imaging.condition_score) || 0)) }}",
+              "type": "string"
+            },
+            {
+              "id": "0dcf140f",
+              "name": "route",
+              "value": "={{ (Number(($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).severity_score || 0) >= 4 || Number((($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).imaging && ($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).imaging.condition_score) || 0) >= 4) ? 'urgent' : 'routine' }}",
+              "type": "string"
+            },
+            {
+              "id": "98b5d097",
+              "name": "safe_text",
+              "value": "={{ $json.safe_text || $('Guardrail — Validate Clinical Report Output').item.json.safe_text || ($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).report_markdown }}",
+              "type": "string"
+            },
+            {
+              "id": "a11af58c",
+              "name": "email_physio",
+              "value": "physio@athletecare.club",
+              "type": "string"
+            },
+            {
+              "id": "4b17739d",
+              "name": "email_doctor",
+              "value": "nahiho4225@kierko.com",
+              "type": "string"
+            },
+            {
+              "id": "38f84a0c",
+              "name": "email_ortho",
+              "value": "ortho.oncall@athletecare.club",
+              "type": "string"
+            },
+            {
+              "id": "61614ceb",
+              "name": "email_manager",
+              "value": "nahiho4225@kierko.com",
+              "type": "string"
+            },
+            {
+              "id": "f700ac94",
+              "name": "subject_clinical",
+              "value": "={{ 'AthleteCare [' + ((Number(($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).severity_score || 0) >= 4 || Number((($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).imaging && ($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).imaging.condition_score) || 0) >= 4) ? 'urgent' : 'routine') + '] — ' + (($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).player_name || $('Information Extractor').item.json.output.player_name || 'Player') + ' clinical triage brief' }}",
+              "type": "string"
+            },
+            {
+              "id": "3a03f515",
+              "name": "subject_manager",
+              "value": "={{ 'AthleteCare availability — ' + (($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).player_name || $('Information Extractor').item.json.output.player_name || 'Player') + ' (URGENT)' }}",
+              "type": "string"
+            },
+            {
+              "id": "060367ef",
+              "name": "body_manager",
+              "value": "=\t\n{{ 'AthleteCare — availability alert (non-clinical)\\n\\nPlayer: ' + (($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).player_name || $('Information Extractor').item.json.output.player_name || 'Unknown') + '\\nRoute: URGENT\\nSeverity: ' + String(($('LLM Chain — Report Writer').item.json.output || $('LLM Chain — Report Writer').item.json).severity_score || '?') + '/5\\nStatus: Unavailable for selection pending medical clearance.\\n\\nDo not progress RTP/selection until medical staff clear the player.\\nFull clinical detail was sent to physio, team doctor, and orthopaedics only.' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        96,
+        448
+      ],
+      "id": "53f7bef1-9b6e-4364-a4b2-ecfb38aaf322",
+      "name": "Prepare Triage Route1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/check/output",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.report_markdown || $json.output.report_markdown || JSON.stringify($json) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -464,
+        464
+      ],
+      "id": "578743f7-acd5-4043-80b6-190f36d6beee",
+      "name": "Guardrail — Validate Clinical Report Output"
+    },
+    {
+      "parameters": {
+        "content": "## Step 1: Ingestion & Input Guardrails\n\n**Description:** The webhook receives initial injury reports from the medical staff. The payload immediately passes through an input guardrail service to validate the clinical context and filter out spam.\n**Significance:** A critical security and cost-saving layer. It prevents unnecessary LLM API executions and ensures only valid, clean data enters the triage system.",
+        "height": 880,
+        "width": 880,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -3376,
+        368
+      ],
+      "id": "d4ce32b9-649e-4e25-b9c2-ccfb6308e318",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Reject:\n**Description:** Invalid or spam payloads are rejected with an error response.",
+        "height": 320,
+        "width": 272,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2496,
+        928
+      ],
+      "id": "cf965ec2-8b4f-4270-b6c2-58756a149842",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Step 2: Structured Information Extraction\n**Description:** An LLM processes the unstructured physiotherapist notes to extract discrete clinical data points (e.g., player name, injury location, pain level, mechanism, imaging attached, and inferred question type).\n**Significance:** Converts raw text into a structured JSON schema. This foundational step provides the downstream AI agent with the precise, organized context required for accurate routing.",
+        "height": 880,
+        "width": 544,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -2496,
+        48
+      ],
+      "id": "fd8e4947-ae1a-48c2-97f1-75f2f188db5a",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## Step 3: Primary Triage AI Agent & Tools\n**Description:** The central decision-making engine. The agent evaluates the extracted data and dynamically selects tools based on hard routing rules: Image Analyser for imaging-only, RAG service for knowledge-only, or the multi-step LangGraph service for complex clinical cases combining both.\n**Significance:** Simulates clinical reasoning by bridging advanced medical imaging analysis with internal club protocols, ensuring the assessment is evidence-based.",
+        "height": 880,
+        "width": 736
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1952,
+        48
+      ],
+      "id": "cc7a111f-9780-4152-b840-07c341eecb2c",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## Step 4: Clinical Report Generation\n**Description:** Aggregates findings from the agent's assessment and extracted data to generate a standardized, Markdown-formatted clinical brief. A Structured Output Parser strictly enforces the output schema.\n**Significance:** Eliminates hallucination risks and ensures a uniform format for the medical staff, clearly defining severity scores, management protocols, and RTP (Return to Play) outlines.",
+        "height": 880,
+        "width": 624,
+        "color": "#01F0F4"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1216,
+        48
+      ],
+      "id": "d8e52ca2-dfb1-4ab1-8081-4b44d8e11afa",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## Step 5: Output Safety Guardrails\n**Description:** A secondary automated validation layer evaluates the generated clinical brief for medical safety and policy compliance. If the report fails the safety check, it is blocked and a rejection response is returned.\n**Significance:** An essential safety mechanism for medical applications. It guarantees the system does not distribute unverified, dangerous, or non-compliant clinical advice to the staff.",
+        "height": 880,
+        "width": 576,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -592,
+        48
+      ],
+      "id": "7096343e-a0ab-4568-badc-ec50c11cc677",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "## Reject:\n",
+        "height": 272,
+        "width": 320,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        928
+      ],
+      "id": "7a3421d8-776d-4515-a2f5-c145cbe5ec48",
+      "name": "Sticky Note6"
+    },
+    {
+      "parameters": {
+        "content": "## Step 6: Dynamic Routing & Notifications\n**Description:** Evaluates the clinical severity score (>=4 is urgent) to route communications. Urgent cases trigger full briefs to the medical team (including Orthopaedics) and an availability-only alert to the Manager. Routine cases notify only the Physio and Team Doctor.\n**Significance:** Streamlines cross-departmental communication. Keeps team management informed of player availability in real-time while strictly maintaining medical confidentiality.",
+        "height": 880,
+        "width": 1776,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        48
+      ],
+      "id": "8db7910f-cf8c-4c7d-8d69-5468973f4c31",
+      "name": "Sticky Note7"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Prepare Triage Route1').item.json.email_physio }}",
+        "subject": "={{ $('Prepare Triage Route1').item.json.subject_clinical }}",
+        "emailType": "text",
+        "message": "={{ $('Prepare Triage Route1').item.json.safe_text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        624,
+        288
+      ],
+      "id": "eb806e45-29f7-4757-9e48-bc87a6b728a2",
+      "name": "Email Urgent — Physio (full brief)",
+      "webhookId": "4a3c96d1-4ded-4146-b940-c560d6728d50",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "V1HQM65k4Sb5iteu",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"ok\", \"route\": \"urgent\", \"severity\": $('Prepare Triage Route1').item.json.severity_score, \"imaging_condition_score\": $('Prepare Triage Route1').item.json.imaging_condition_score, \"emails\": { \"physio\": $('Prepare Triage Route1').item.json.email_physio, \"team_doctor\": $('Prepare Triage Route1').item.json.email_doctor, \"orthopaedics\": $('Prepare Triage Route1').item.json.email_ortho, \"manager_availability_only\": $('Prepare Triage Route1').item.json.email_manager }, \"brief\": $('Prepare Triage Route1').item.json.safe_text } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1584,
+        288
+      ],
+      "id": "119d42a9-b659-48ff-a9a9-50b4f061b290",
+      "name": "Respond Urgent"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Prepare Triage Route1').item.json.email_ortho }}",
+        "subject": "={{ $('Prepare Triage Route1').item.json.subject_clinical }}",
+        "emailType": "text",
+        "message": "={{ $('Prepare Triage Route1').item.json.safe_text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1104,
+        288
+      ],
+      "id": "d3e1500f-ccc1-4b77-ba4b-0bdef09aeb07",
+      "name": "Email Urgent — Orthopaedics (full brief)",
+      "webhookId": "8adf0d98-7e73-4cf2-8394-d3c9532a0a85",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "V1HQM65k4Sb5iteu",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Prepare Triage Route1').item.json.email_manager }}",
+        "subject": "={{ $('Prepare Triage Route1').item.json.subject_manager }}",
+        "emailType": "text",
+        "message": "={{ $('Prepare Triage Route1').item.json.body_manager }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1344,
+        288
+      ],
+      "id": "fec85259-88a3-4a3b-82d4-a561f2e32cbc",
+      "name": "Email Urgent — Manager (availability only)",
+      "webhookId": "b9d33819-8491-44c6-8d22-f3c7f766ce17",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "V1HQM65k4Sb5iteu",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Prepare Triage Route1').item.json.email_doctor }}",
+        "subject": "={{ $('Prepare Triage Route1').item.json.subject_clinical }}",
+        "emailType": "text",
+        "message": "={{ $('Prepare Triage Route1').item.json.safe_text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        864,
+        288
+      ],
+      "id": "b66dda59-2fa8-4ecc-b84c-d7007fd5c37c",
+      "name": "Email Urgent — Team Doctor (full brief)",
+      "webhookId": "48f3ac6b-5767-45b9-a54a-19e7faa1f869",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "V1HQM65k4Sb5iteu",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Prepare Triage Route1').item.json.email_physio }}",
+        "subject": "={{ $('Prepare Triage Route1').item.json.subject_clinical }}",
+        "emailType": "text",
+        "message": "={{ $('Prepare Triage Route1').item.json.safe_text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        624,
+        672
+      ],
+      "id": "03675bf5-dd3f-4561-b6e2-c3ee13c70e72",
+      "name": "Email Routine — Physio (full brief)",
+      "webhookId": "662a11c9-1f6c-4641-b904-a739a395f59f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "V1HQM65k4Sb5iteu",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Prepare Triage Route1').item.json.email_doctor }}",
+        "subject": "={{ $('Prepare Triage Route1').item.json.subject_clinical }}",
+        "emailType": "text",
+        "message": "={{ $('Prepare Triage Route1').item.json.safe_text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        864,
+        672
+      ],
+      "id": "5b2c4e55-ea4f-448d-855a-8211c0a92502",
+      "name": "Email Routine — Team Doctor (full brief)",
+      "webhookId": "2b2612b5-4c8d-4675-ae83-3bbb7db2f691",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "V1HQM65k4Sb5iteu",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"ok\", \"route\": \"routine\", \"severity\": $('Prepare Triage Route1').item.json.severity_score, \"imaging_condition_score\": $('Prepare Triage Route1').item.json.imaging_condition_score, \"emails\": { \"physio\": $('Prepare Triage Route1').item.json.email_physio, \"team_doctor\": $('Prepare Triage Route1').item.json.email_doctor }, \"brief\": $('Prepare Triage Route1').item.json.safe_text } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1104,
+        672
+      ],
+      "id": "31ea277a-87e9-4f3f-b4a5-a852a7678664",
+      "name": "Respond Routine"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0be2ba45",
+              "leftValue": "={{ $json.pass }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -208,
+        464
+      ],
+      "id": "ed2862d5-0108-4f46-a92e-f762fd230512",
+      "name": "Output Guardrails Passed?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"rejected\", \"stage\": \"output_guardrails\", \"reason\": $json.reason || \"Clinical report failed output safety check\" } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        96,
+        1040
+      ],
+      "id": "1eb8b593-cd01-487f-bf62-0b79a040e7aa",
+      "name": "Reject Unsafe Output"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "urgent-route-001",
+              "leftValue": "={{ $json.route }}",
+              "rightValue": "urgent",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        336,
+        448
+      ],
+      "id": "c8f4e2a1-9b3d-4e5f-a6c7-8d9e0f1a2b3c",
+      "name": "Is Urgent Route?"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "LLM Chain — Report Writer": {
+      "main": [
+        [
+          {
+            "node": "Guardrail — Validate Clinical Report Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser — Clinical Brief": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "LLM Chain — Report Writer",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model — Report Fixer": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Structured Output Parser — Clinical Brief",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "LLM Chain — Report Writer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Information Extractor": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Valid Medical Report1": {
+      "main": [
+        [
+          {
+            "node": "Information Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Spam1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Injury Report Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Guardrail — Validate Injury Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardrail — Validate Injury Report": {
+      "main": [
+        [
+          {
+            "node": "Is Valid Medical Report1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG_Service": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "image_analyser": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "langgraph_service": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model7": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Information Extractor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model3": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "LLM Chain — Report Writer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Triage Route1": {
+      "main": [
+        [
+          {
+            "node": "Is Urgent Route?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Urgent Route?": {
+      "main": [
+        [
+          {
+            "node": "Respond Urgent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Routine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Urgent": {
+      "main": [
+        [
+          {
+            "node": "Email Urgent — Physio (full brief)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Urgent — Team Doctor (full brief)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Urgent — Orthopaedics (full brief)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Urgent — Manager (availability only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Routine": {
+      "main": [
+        [
+          {
+            "node": "Email Routine — Physio (full brief)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Routine — Team Doctor (full brief)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardrail — Validate Clinical Report Output": {
+      "main": [
+        [
+          {
+            "node": "Output Guardrails Passed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Output Guardrails Passed?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Triage Route1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Unsafe Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "22956f5e-70ce-4308-8fde-9c3c6fa713d1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6f121071d461a3fede8068117dc0b560f27485d0a63e119e8a268fdbd1d58476"
+  },
+  "nodeGroups": [],
+  "id": "pR9QGhITpYVldxFX",
+  "tags": []
+}

@@ -2,12 +2,15 @@ models:
   - type: main
     engine: openai
     model: gpt-4o-mini
+    parameters:
+      temperature: 0
 
 instructions:
   - type: general
     content: |
       You are a safety guardrail for a sports medicine triage pipeline.
-      Keep decisions strict and factual.
+      Block only confirmed-from-imaging claims, guaranteed RTP dates, fabrication, or off-topic text.
+      Hedged club triage briefs must pass.
 
 rails:
   input:

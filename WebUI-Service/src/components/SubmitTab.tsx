@@ -1,10 +1,15 @@
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { ImagePlus, TriangleAlert, X } from "lucide-react";
-import { parseImageUrls, submitTriage } from "../api/triage";
+import { buildTriageImageUrls, parseImageUrls, submitTriage } from "../api/triage";
 import { MedicalReport } from "./MedicalReport";
 import { SubmitLoadingLabel } from "./SubmitLoadingLabel";
 import { TriageSkeleton } from "./TriageSkeleton";
-import { appendReport, readReportHistory, type SavedReport } from "../lib/savedTriage";
+import {
+  appendReport,
+  readReportHistory,
+  removeReport,
+  type SavedReport,
+} from "../lib/savedTriage";
 
 const PHYSIO_PRESETS = [
   { id: "", label: "No name on the report" },
@@ -56,6 +61,32 @@ export function SubmitTab() {
       return;
     }
 
+    const image_urls = buildTriageImageUrls(
+      images.map((image) => image.url),
+      urlDraft,
+      report,
+    );
+
+    if (/imaging\s+attached:\s*true/i.test(report) && image_urls.length === 0) {
+      setError(
+        "The report says imaging is attached, but no image URL was found. Upload a file, paste a URL (Add or Submit), or include a direct image link in the note.",
+      );
+      return;
+    }
+
+    const chipSet = new Set(images.map((image) => image.url));
+    const autoUrls = image_urls.filter((url) => !chipSet.has(url));
+    if (autoUrls.length > 0 || urlDraft.trim()) {
+      setImages((current) => {
+        const seen = new Set(current.map((image) => image.url));
+        const extra = autoUrls
+          .filter((url) => !seen.has(url))
+          .map((url) => ({ url, name: url }));
+        return extra.length ? [...current, ...extra] : current;
+      });
+      setUrlDraft("");
+    }
+
     setError(null);
     setInfo("Triage running — this can take several minutes…");
     setBusy(true);
@@ -65,11 +96,11 @@ export function SubmitTab() {
     try {
       const payload = {
         text: report,
-        image_urls: images.map((image) => image.url),
+        image_urls,
         ...(agentName ? { agent_name: agentName } : {}),
       };
       const res = await submitTriage(payload);
-      setReports(appendReport(res));
+      setReports(appendReport(res, image_urls));
       setInfo(
         res.ok
           ? `Completed (HTTP ${res.status}).`
@@ -259,6 +290,8 @@ export function SubmitTab() {
           )}
           <p className="field-hint">
             Colour photos may be rejected. A file from this computer is hosted locally and sent as a URL.
+            A URL left in the field below (or a direct image link in the clinical note) is included when
+            you submit.
           </p>
         </div>
 
@@ -279,6 +312,7 @@ export function SubmitTab() {
         <MedicalReport
           reports={reports}
           statusLabel={info ?? (latest.result.ok ? `Completed (HTTP ${latest.result.status}).` : `HTTP ${latest.result.status}`)}
+          onDeleteReport={(id) => setReports(removeReport(id))}
         />
       )}
     </section>

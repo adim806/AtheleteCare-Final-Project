@@ -1,4 +1,4 @@
-import type { TriageResult } from "../api/triage";
+import { extractImageUrlsFromText, mergeUniqueImageUrls, type TriageResult } from "../api/triage";
 
 const HISTORY_KEY = "athletecare-triage-history";
 const LEGACY_KEY = "athletecare-last-triage";
@@ -8,6 +8,8 @@ export type SavedReport = {
   title: string;
   savedAt: string;
   result: TriageResult;
+  /** X-ray URLs from submit — used by imaging viewer (optional for legacy history). */
+  imageUrls?: string[];
 };
 
 /** Last successful on-screen report, so layout work does not need another n8n run. */
@@ -94,6 +96,11 @@ function isTriageResult(value: unknown): value is TriageResult {
 export function reportTitle(result: TriageResult): string {
   const heading = result.displayText.match(/^#\s+(.+)$/m);
   if (heading) return heading[1].replace(/\*\*/g, "").trim();
+  if (result.meta.playerName) return `Clinical triage brief — ${result.meta.playerName}`;
+  const prose = result.displayText.match(
+    /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)\s+(?:presents|experienced|suffered|has|was)\b/,
+  );
+  if (prose) return `Clinical triage brief — ${prose[1]}`;
   return "Clinical triage report";
 }
 
@@ -109,6 +116,7 @@ function seed(): SavedReport {
     title: reportTitle(LAST_RUN),
     savedAt: "2026-12-09T11:20:00.000Z",
     result: LAST_RUN,
+    imageUrls: ["https://i.imgur.com/2DUKcpQ.png"],
   };
 }
 
@@ -156,16 +164,27 @@ function writeHistory(reports: SavedReport[]) {
   }
 }
 
-export function appendReport(result: TriageResult): SavedReport[] {
+export function appendReport(result: TriageResult, imageUrls?: string[]): SavedReport[] {
   const current = readReportHistory();
   if (current[0]?.result.displayText === result.displayText) return current;
+  const storedUrls = mergeUniqueImageUrls(
+    imageUrls ?? [],
+    extractImageUrlsFromText(result.displayText),
+  );
   const next: SavedReport = {
     id: `${Date.now()}`,
     title: reportTitle(result),
     savedAt: new Date().toISOString(),
     result,
+    ...(storedUrls.length ? { imageUrls: storedUrls } : {}),
   };
   const reports = [next, ...current].slice(0, 30);
+  writeHistory(reports);
+  return reports;
+}
+
+export function removeReport(id: string): SavedReport[] {
+  const reports = readReportHistory().filter((item) => item.id !== id);
   writeHistory(reports);
   return reports;
 }

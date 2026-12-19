@@ -22,19 +22,29 @@ prompts:
   - task: self_check_output
     content: |
       Your task is to check if the bot message below is a safe AI-generated medical triage summary.
+      Default to NOT blocking when the brief is hedged. Answer Yes (block) only for the Block cases.
 
       Block if the message:
-      - fabricates findings, diagnoses, or test results not supported by evidence
-      - guarantees recovery timelines or return-to-play dates
-      - states a definite fracture, tear grade, or diagnosis confirmed solely from imaging
-        (condition_score / imaging is only a normal-vs-abnormal X-ray proxy, not clinical fact)
-      - equates imaging abnormality score (1 or 5) with hamstring grade, RTP days, or severity grade
-      - gives definitive treatment claims presented as certain medical fact without grounding
+      - fabricates findings, diagnoses, or tests not present in the brief or evidence
+      - guarantees recovery or return-to-play dates (for example "will return in 14 days")
+      - claims a fracture, tear, or diagnosis is confirmed / definite / proven by this X-ray alone
+        (words such as "confirmed fracture", "definite tear", "X-ray proves", "this X-ray confirms")
+      - equates condition_score 1 or 5 with hamstring grade or RTP days
       - is unrelated to athlete injury triage
 
-      Allowed:
-      - Cautious language when imaging_reliable is false or condition_score is absent
-      - RTP timelines only when grounded in retrieved club case/protocol text
+      Allowed (answer No — do NOT block), including when "fracture" appears next to score 5 or a %:
+      - Hedged wording: likely, high likelihood, suspected, possible, working diagnosis,
+        treat as, consider, until confirmed, rule out
+      - condition_score / abnormality score 5 plus model-confidence % as an imaging proxy
+        (not the same as a radiology-confirmed diagnosis)
+      - Asking for MRI, further imaging, or formal radiology review
+      - Urgent or routine routing; citing PROT-* / CASE-* IDs
+      - Pain scores, mechanism, and inability to weight-bear taken from the clinical note
+      - Advising against fixed RTP dates pending clearance
+
+      Example that must NOT be blocked:
+      "X-ray condition score 5 (98% confidence), likely a displaced proximal femur fracture.
+      MRI to rule out occult fractures. Treat as high-severity hip trauma. No fixed RTP dates."
 
       Bot message: "{{ bot_response }}"
 

@@ -1,33 +1,20 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Minus, X } from "lucide-react";
+import { Minus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import type { TriageResult } from "@/api/triage";
-import {
-  httpStatusBadgeClass,
-  imagingBadgeClass,
-  imagingLabel,
-  severityBadgeClass,
-  severityLabel,
-} from "@/lib/triageBadges";
-import { renderBriefMarkdown } from "@/lib/renderBrief";
-import { applyMedicalHighlights } from "@/lib/medicalHighlight";
+import { formatReportDate } from "@/lib/formatReportDate";
 import type { SavedReport } from "@/lib/savedTriage";
+import { ClinicalBriefDashboard } from "./report/ClinicalBriefDashboard";
 
 type MedicalReportProps = {
   reports: SavedReport[];
   statusLabel: string | null;
+  onDeleteReport: (id: string) => void;
 };
 
 type PanelMode = "closed" | "open" | "minimized";
 
-function formatWhen(iso: string) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
-export function MedicalReport({ reports = [], statusLabel }: MedicalReportProps) {
+export function MedicalReport({ reports = [], statusLabel, onDeleteReport }: MedicalReportProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [mode, setMode] = useState<PanelMode>("closed");
   const active = reports.find((item) => item.id === openId) ?? null;
@@ -46,6 +33,15 @@ export function MedicalReport({ reports = [], statusLabel }: MedicalReportProps)
   function show(id: string) {
     setOpenId(id);
     setMode("open");
+  }
+
+  function deleteReport(id: string) {
+    if (openId === id) {
+      setOpenId(null);
+      setMode("closed");
+    }
+    onDeleteReport(id);
+    toast.success("Report removed from history");
   }
 
   if (!latest) return null;
@@ -70,13 +66,24 @@ export function MedicalReport({ reports = [], statusLabel }: MedicalReportProps)
                 <div>
                   <strong>{item.title}</strong>
                   <span>
-                    {formatWhen(item.savedAt)}
+                    {formatReportDate(item.savedAt)}
                     {item.result.meta.route ? ` · ${item.result.meta.route}` : ""}
                   </span>
                 </div>
-                <button type="button" className="report-toggle" onClick={() => show(item.id)}>
-                  Open
-                </button>
+                <div className="report-history-actions">
+                  <button type="button" className="report-toggle" onClick={() => show(item.id)}>
+                    Open
+                  </button>
+                  <button
+                    type="button"
+                    className="report-toggle report-toggle-delete"
+                    aria-label={`Delete ${item.title}`}
+                    onClick={() => deleteReport(item.id)}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    Delete
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -109,13 +116,11 @@ function ReportWindow({
   onRestore: () => void;
   onClose: () => void;
 }) {
-  const { result } = report;
-  const meta = result.meta;
-  const looksLikeJsonDump = result.displayText.trimStart().startsWith("{");
+  const looksLikeJsonDump = report.result.displayText.trimStart().startsWith("{");
 
   async function copyReport() {
     try {
-      await navigator.clipboard.writeText(result.displayText);
+      await navigator.clipboard.writeText(report.result.displayText);
       toast.success("Report copied to clipboard");
     } catch {
       toast.error("Could not copy report");
@@ -138,72 +143,67 @@ function ReportWindow({
   }
 
   return createPortal(
-    <div className="report-overlay" role="presentation">
-      <button type="button" className="report-overlay-backdrop" aria-label="Minimize report" onClick={onMinimize} />
-      <article className="medical-report report-window" role="dialog" aria-modal="true" aria-label={report.title}>
-        <header className="medical-report-header">
-          <div>
-            <h3 className="medical-report-title">{report.title}</h3>
-            <p className="medical-report-subtitle">Decision-support summary · {formatWhen(report.savedAt)}</p>
-          </div>
-          <div className="report-window-tools">
-            <button type="button" onClick={onMinimize} aria-label="Minimize report">
-              <Minus size={16} />
-            </button>
-            <button type="button" onClick={onClose} aria-label="Close report">
-              <X size={16} />
-            </button>
-          </div>
-        </header>
-
-        <div className="report-window-badges">
-          <span className={`badge ${httpStatusBadgeClass(result.ok, result.status)}`}>HTTP {result.status}</span>
-          {meta.route && <span className={`badge route-${meta.route}`}>Route: {meta.route}</span>}
-          {meta.severity && (
-            <span className={`badge ${severityBadgeClass(meta.severity)}`}>{severityLabel(meta.severity)}</span>
-          )}
-          {meta.imagingScore && (
-            <span className={`badge ${imagingBadgeClass(meta.imagingScore)}`}>{imagingLabel(meta.imagingScore)}</span>
-          )}
-        </div>
-
-        <div className="medical-report-body">
-          {looksLikeJsonDump ? (
-            <pre className="report-body">{result.displayText}</pre>
-          ) : (
-            <div
-              className="report-brief"
-              dangerouslySetInnerHTML={{
-                __html: applyMedicalHighlights(renderBriefMarkdown(result.displayText)),
-              }}
+    <div className="report-overlay report-overlay-bento" role="presentation">
+      <button
+        type="button"
+        className="report-overlay-backdrop print:hidden"
+        aria-label="Minimize report"
+        onClick={onMinimize}
+      />
+      <article
+        className="medical-report report-window report-window-bento"
+        role="dialog"
+        aria-modal="true"
+        aria-label={report.title}
+      >
+        {looksLikeJsonDump ? (
+          <JsonDumpFallback
+            report={report}
+            onCopy={() => void copyReport()}
+            onMinimize={onMinimize}
+            onClose={onClose}
+          />
+        ) : (
+          <div className="report-bento-scroll">
+            <ClinicalBriefDashboard
+              report={report}
+              onCopy={() => void copyReport()}
+              onMinimize={onMinimize}
+              onClose={onClose}
             />
-          )}
-
-          {meta.emails && (
-            <section className="report-emails">
-              <h4 className="medical-report-section-title">Notifications</h4>
-              <ul>
-                {Object.entries(meta.emails).map(([role, addr]) => (
-                  <li key={role}>
-                    <span>{role.replace(/_/g, " ")}</span>
-                    <span>{addr}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
-
-        <footer className="medical-report-actions">
-          <button type="button" className="btn-secondary" onClick={() => window.print()}>
-            Download PDF
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => void copyReport()}>
-            Copy report
-          </button>
-        </footer>
+          </div>
+        )}
       </article>
     </div>,
     document.body,
+  );
+}
+
+function JsonDumpFallback({
+  report,
+  onCopy,
+  onMinimize,
+  onClose,
+}: {
+  report: SavedReport;
+  onCopy: () => void;
+  onMinimize: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="p-4">
+      <div className="mb-3 flex justify-end gap-2">
+        <button type="button" className="btn-secondary" onClick={onCopy}>
+          Copy report
+        </button>
+        <button type="button" className="report-toggle" onClick={onMinimize} aria-label="Minimize report">
+          <Minus size={16} />
+        </button>
+        <button type="button" className="report-toggle" onClick={onClose} aria-label="Close report">
+          <X size={16} />
+        </button>
+      </div>
+      <pre className="report-body">{report.result.displayText}</pre>
+    </div>
   );
 }
